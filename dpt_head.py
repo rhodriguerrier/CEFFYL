@@ -7,6 +7,7 @@
 
 # Inspired by https://github.com/DepthAnything/Depth-Anything-V2
 
+# Modified by Rhodri Guerrier, 2026: added multi_conf, predict_occ and conf_clamp flags.
 
 import os
 from typing import List, Dict, Tuple, Union

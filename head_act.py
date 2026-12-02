@@ -4,6 +4,8 @@
 # This source code is licensed under the license found in the
 # LICENSE file in the root directory of this source tree.
 
+# Modified by Rhodr Guerrier, 2026: multi_conf, predict_occ, conf_clamp
+
 
 import torch
 import torch.nn.functional as F
