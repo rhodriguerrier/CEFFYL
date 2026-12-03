@@ -3,7 +3,7 @@
 ## [Project Page](https://rhodriguerrier.github.io/CEFFYL) | [Paper](https://rhodriguerrier.github.io/CEFFYL) | [BibTeX](#citing-ceffyl)
 
 This is the official implementation of CEFFYL which maps pixels from a query and target image to a shared amodal, canonical shape to faciliated long-term point tracking.
-![Figure](./assets/ceffyl_main_dense_compressed.pdf)
+![Figure](./assets/ceffyl_main_figure.jpg)
 
 Work in progress, more details coming soon.
 
