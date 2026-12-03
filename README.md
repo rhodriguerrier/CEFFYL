@@ -21,7 +21,7 @@ pip install numpy==2.2.6 pillow==12.1.0 opencv-python-headless==5.0.0.93 \
 
 ## Checkpoints
 
-TODO - add details on where to downloads the horse, dog, cat and joint model checkpoints.
+Checkpoints for CEFFYL (default trained with VarenPoser horses), CEFFYL-dog, CEFFYL-cat and CEFFYL-joint can be found on [Hugging Face](https://huggingface.co/rhodriguerrier/CEFFYL).
 
 ## Training Datasets
 
