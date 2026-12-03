@@ -4,11 +4,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from dpt_head import DPTHead
-from dpt_head_w_cnn import DPTHead as DPTHead_w_cnn
-from dpt_head_w_cnn_DYNAMIC import DPTHead as DPTHead_w_cnn_DYNAMIC
-from cnn_features import ResNetFPN
 from vggt_layers.block import Block as VGGT_BLOCK
-from vggt_layers.block_w_mask_attn import Block as VGGT_BLOCK_w_mask_attn
 from vggt_layers.rope import RotaryPositionEmbedding2D, PositionGetter
 
 
@@ -221,7 +217,7 @@ class SpatioTemporalNetwork(nn.Module):
         )
  
         if self.add_desc_head:
-            self.desc_head = DPTHead_w_cnn(
+            self.desc_head = DPTHead(
                 dim_in=embed_dim,
                 output_dim=(self.desc_dim * 4),
                 intermediate_layer_idx=self.intermediate_layer_idx,

@@ -7,7 +7,8 @@
 
 # Inspired by https://github.com/DepthAnything/Depth-Anything-V2
 
-# Modified by Rhodri Guerrier, 2026: added multi_conf, predict_occ and conf_clamp flags.
+# Modified by Rhodri Guerrier, 2026: added multi_conf, predict_occ and conf_clamp flags; refinenet1 upsamples
+# directly to the output resolution (H / down_ratio, W / down_ratio).
 
 import os
 from typing import List, Dict, Tuple, Union
@@ -245,7 +246,7 @@ class DPTHead(nn.Module):
             dpt_idx += 1
 
         # Fuse features from multiple layers.
-        out = self.scratch_forward(out)
+        out = self.scratch_forward(out, out_size=(H // self.down_ratio, W // self.down_ratio))
         # Interpolate fused output to match target image resolution.
         out = custom_interpolate(
             out,
@@ -271,7 +272,8 @@ class DPTHead(nn.Module):
         )
         #print(f"{preds.shape=}, {conf.shape=}")
         preds = preds.view(B, S, *preds.shape[1:])
-        conf = conf.view(B, S, *conf.shape[1:])
+        if conf is not None:  # heads without confidence (multi_conf=0, e.g. the descriptor head)
+            conf = conf.view(B, S, *conf.shape[1:])
         #print(f"{preds.shape=}, {conf.shape=}")
         if self.predict_occ:
             occup = occup.view(B, S, *occup.shape[1:])
@@ -290,7 +292,7 @@ class DPTHead(nn.Module):
         pos_embed = pos_embed.permute(2, 0, 1)[None].expand(x.shape[0], -1, -1, -1)
         return x + pos_embed
 
-    def scratch_forward(self, features: List[torch.Tensor]) -> torch.Tensor:
+    def scratch_forward(self, features: List[torch.Tensor], out_size=None) -> torch.Tensor:
         """
         Forward pass through the fusion blocks.
 
@@ -316,7 +318,8 @@ class DPTHead(nn.Module):
         out = self.scratch.refinenet2(out, layer_2_rn, size=layer_1_rn.shape[2:])
         del layer_2_rn, layer_2
 
-        out = self.scratch.refinenet1(out, layer_1_rn)
+        # straight to the output resolution (as the trained CEFFYL checkpoints), not the default x2 upsampling
+        out = self.scratch.refinenet1(out, layer_1_rn, size=out_size)
         del layer_1_rn, layer_1
 
         out = self.scratch.output_conv1(out)

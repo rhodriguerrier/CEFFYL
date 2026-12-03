@@ -8,19 +8,27 @@ import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from torch.utils.data import Dataset, DataLoader
+from torch.utils.data import Dataset, DataLoader, ConcatDataset
 from torchvision import transforms
 import matplotlib.pyplot as plt
 from PIL import Image
 from tqdm import tqdm
 import wandb
 
-from animodel_dataset import AnimodelDataset, AnimodelTemporalDataset
 from dataloaders.varen_poser_dataset import VarenPoser_w_strides
+from dataloaders.synth_desc_dataset import SynthDesc_w_strides, HorseDogCatDescMix
 from dataloaders.horsedataset import Horse10
+from dataloaders.sg_benchmark import SGBenchmark
 from models import SpatioTemporalNetwork
 from desc_loss import info_nce_query_target
 
+
+# In-training test sequences (the shortest of each Showground subset, so tests stay quick)
+SG_TEST_SEQS = {
+    "horse": ["jumping_florida_2014_Right_10"],
+    "dog": ["HRb5KjzO_Zo_0031-0056", "M_ptAZRXttM_0012-0033", "HTifREV82gY_0008-0034"],
+    "cat": ["HlzBGfAEKwA_19-33s", "IZ2Jf1WRfGc_5-19s", "Id6Kiu0t7P4_24-41s"],
+}
 
 DINO_TRANSFORMS = transforms.Compose([
     transforms.Normalize(
@@ -61,7 +69,6 @@ def test_model_tracking(dataloader, model, dino_model, args, use_desc=False):
     pbar = tqdm(dataloader)
     for sample_idx, sample in enumerate(pbar):
         seq_name = sample["seq_name"][0]
-        rgbs = sample["rgbs"][0]                        # [S, C, H, W]
         rgbs_crop = sample["rgbs_crop"][0].cuda()       # [S, C, H, W]
         trajs_g = sample["trajs"][0].float()            # [S, N, 2]
         trajs_g_crop = sample["trajs_crop"][0].float()  # [S, N, 2]
@@ -69,27 +76,33 @@ def test_model_tracking(dataloader, model, dino_model, args, use_desc=False):
         valids = sample["valids"][0].float()            # [S, N]
         visibs_g = sample["visibs"][0].float()          # [S, N]
 
-        _, _, H, W = rgbs.shape
+        if "frame_ids" in sample:  # Showground (SGBenchmark): annotated frames, crop_info keyed by video frame
+            H, W = int(sample["height"][0]), int(sample["width"][0])
+        else:                      # Horse10: every frame of the clip
+            _, _, H, W = sample["rgbs"][0].shape
         S, N, _ = trajs_g.shape
 
         trajs_g[:,:,0] *= (256 / W)
         trajs_g[:,:,1] *= (256 / H)
 
         query_coords = trajs_g_crop[0].int()
-        # Horse10 truncates videos so need to choose start frame
-        video_slice = sample["video_slice"]
-        frame_nums = sorted([
-            path.split("/")[-1].split(".")[0]
-            for path in glob.glob(f"{args.horse_dloc}/labeled-data/{seq_name}/*.png")
-        ])
-        start_frame = int(frame_nums[video_slice[0][0].item()])
-        end_frame = int(frame_nums[min(video_slice[1][0].item(), len(frame_nums)-1)])
+        if "frame_ids" in sample:
+            frame_keys = [int(t) for t in sample["frame_ids"][0]]
+        else:
+            # Horse10 truncates videos so need to choose start frame
+            video_slice = sample["video_slice"]
+            frame_nums = sorted([
+                path.split("/")[-1].split(".")[0]
+                for path in glob.glob(f"{args.horse_dloc}/labeled-data/{seq_name}/*.png")
+            ])
+            start_frame = int(frame_nums[video_slice[0][0].item()])
+            end_frame = int(frame_nums[min(video_slice[1][0].item(), len(frame_nums)-1)])
+            frame_keys = [start_frame + s for s in range(S)]
 
         trajs_e = torch.zeros_like(trajs_g)
         trajs_e_crop = torch.zeros_like(trajs_g)
 
         for i in tqdm(range(1, S, args.seq_len-1)):
-            frame_idx = start_frame + i
 
             # Get target frames for batch
             target_frames = rgbs_crop[i:(i + args.seq_len - 1)]
@@ -123,17 +136,20 @@ def test_model_tracking(dataloader, model, dino_model, args, use_desc=False):
                 target_desc_pms = desc_pms[-num_target_frames:]
 
             for target_i in range(num_target_frames):
-                target_frame_idx = frame_idx + target_i
+                target_frame_idx = frame_keys[i + target_i]
 
                 canon_pm = np.transpose(target_canon_pms[target_i], (2,0,1,3))
 
                 # Create mask filter with GT
-                temp_mask = np.array(Image.open(
-                    f"{args.horse_mloc}/{seq_name}/{str(target_frame_idx).zfill(4)}_mask.png"
-                ).resize(
-                    (518,518),
-                    Image.Resampling.NEAREST
-                ))
+                if "frame_ids" in sample:
+                    temp_mask = sample["masks_crop"][0][i + target_i].numpy()
+                else:
+                    temp_mask = np.array(Image.open(
+                        f"{args.horse_mloc}/{seq_name}/{str(target_frame_idx).zfill(4)}_mask.png"
+                    ).resize(
+                        (518,518),
+                        Image.Resampling.NEAREST
+                    ))
                 mask_mul = np.ones_like(temp_mask)
                 mask_mul[np.where(temp_mask != 1)] = 10.0
 
@@ -273,8 +289,14 @@ def train(args):
     # wandb setup
     if args.wandb:
         wandb.init(
-            project="CEFFYL_w_desc",
+            project=f"CEFFYL_w_desc_{args.animal}",
             config={
+                "animal": args.animal,
+                "pointmap_type": args.pointmap_type,
+                "skip_penetrating": args.skip_penetrating,
+                "horse_limit_seqs": args.horse_limit_seqs,
+                "dog_limit_seqs": args.dog_limit_seqs,
+                "cat_limit_seqs": args.cat_limit_seqs,
                 "lr": args.lr,
                 "batch_size": args.batch_size,
                 "n_heads": args.num_heads,
@@ -353,16 +375,46 @@ def train(args):
     dino_model.eval()
     
     # Load dataset 
-    train_dataset = VarenPoser_w_strides(
-        data_root=args.data_root,
-        img_size=518,
-        seq_len=args.seq_len,
-        keep_prob=args.keep_prob,
-        strides=args.frame_strides,
-        limit_seqs=10000,
-        return_canon_maps=True,
-        corres_mode=args.vp_corres_mode
-    )
+    # Same data as the stage-1 model of --animal, with dense correspondences (canon_idx) for the descriptor loss.
+    # horse: VAREN face / barycentric correspondences; dog / cat: make_corres.py correspondences (--dog/cat_corres_root).
+    # Only the descriptor head is trained, so the canonical frame of each species does not matter (canon is not in the loss).
+    def horse_desc_dataset(limit_seqs):
+        return VarenPoser_w_strides(
+            data_root=args.data_root,
+            img_size=518,
+            seq_len=args.seq_len,
+            keep_prob=args.keep_prob,
+            strides=args.frame_strides,
+            limit_seqs=limit_seqs,
+            return_canon_maps=True,
+            corres_mode=args.vp_corres_mode
+        )
+
+    def synth_desc_dataset(animal, limit_seqs):
+        return SynthDesc_w_strides(
+            corres_root=args.dog_corres_root if animal == "dog" else args.cat_corres_root,
+            corres_mode=args.vp_corres_mode,
+            data_root=args.dog_data_root if animal == "dog" else args.cat_data_root,
+            img_size=518,
+            seq_len=args.seq_len,
+            pointmap_type=args.pointmap_type,
+            strides=args.frame_strides,
+            limit_seqs=limit_seqs,
+            add_occ_augs=False,
+            skip_penetrating=args.skip_penetrating
+        )
+
+    if args.animal == "horse":
+        train_dataset = horse_desc_dataset(10000)
+    elif args.animal in ["dog", "cat"]:
+        train_dataset = synth_desc_dataset(args.animal, 10000)
+    else:
+        train_dataset = HorseDogCatDescMix(
+            horse_desc_dataset(args.horse_limit_seqs),
+            synth_desc_dataset("dog", args.dog_limit_seqs),
+            synth_desc_dataset("cat", args.cat_limit_seqs)
+        )
+    print(f"Training the descriptor head of CEFFYL-{args.animal} on {len(train_dataset)} samples")
  
     train_loader = DataLoader(
         train_dataset,
@@ -370,36 +422,52 @@ def train(args):
         shuffle=True,
         num_workers=args.num_workers,
         pin_memory=True,
-        persistent_workers=True,
-        prefetch_factor=4,
+        persistent_workers=args.num_workers > 0,
+        prefetch_factor=4 if args.num_workers > 0 else None,
         worker_init_fn=seed_worker,
         generator=g
     )
 
-    test_dataset = dataset = Horse10(
-        data_root=args.horse_dloc,
-        only_first=True,
-        centre_crop=True,
-        limit_seqs=[
-            "ChestnutHorseLight",
-            "Brownhorselight",
-            "Chestnuthorseongrass"
-        ], 
-        crop_imgs_folder=args.horse_mloc
-    )
+    # In-training test set matching --animal: Horse10 for horse, Showground for dog / cat / joint
+    if args.animal == "horse":
+        test_dataset = dataset = Horse10(
+            data_root=args.horse_dloc,
+            only_first=True,
+            centre_crop=True,
+            limit_seqs=[
+                "ChestnutHorseLight",
+                "Brownhorselight",
+                "Chestnuthorseongrass"
+            ], 
+            crop_imgs_folder=args.horse_mloc
+        )
+    else:
+        species = ["horse", "dog", "cat"] if args.animal == "joint" else [args.animal]
+        test_dataset = ConcatDataset([
+            SGBenchmark(data_root=args.showground_root, species=sp, verbose=False,
+                        limit_seqs=SG_TEST_SEQS[sp][:1] if args.animal == "joint" else SG_TEST_SEQS[sp])  # joint: 1 per species
+            for sp in species
+        ])
+    print(f"In-training test set ({args.animal}): {len(test_dataset)} sequences")
     test_loader = DataLoader(test_dataset, batch_size=1, shuffle=False)
 
     num_iters = 0
     def dataloop():
-        while num_iters < args.train_steps:
-            yield from train_loader
+        while True:
+            for batch in train_loader:
+                if num_iters >= args.train_steps:
+                    return
+                yield batch
 
     # Training loop 
     train_steps_label = f"{int(args.train_steps / 1000)}k"
-    corres_mode = f"_corres_mode_{args.vp_corres_mode}" if args.w_varen_poser else ""
-    strides_label = f"_strides_{len(args.frame_strides)}" if args.w_varen_poser else ""
+    corres_mode = f"_corres_mode_{args.vp_corres_mode}"
+    strides_label = f"_strides_{len(args.frame_strides)}"
+    animal_label = "" if args.animal == "horse" else (
+        f"_{args.animal.upper()}{'_SKIP_PEN' if args.skip_penetrating else ''}_pms_{args.pointmap_type}"
+    )
 
-    output_folder = f"{args.save_root}/amodal_H_{args.num_heads}_L_{args.num_layers}_B_{args.batch_size}_{args.dino_model}_lr_{args.lr}_S_{args.seq_len}_eta_min_{args.eta_min}_keep_prob_{args.keep_prob}_train_steps_{train_steps_label}{stride_label}{corres_mode}_lw_{args.local_window}_num_workers_{args.num_workers}"
+    output_folder = f"{args.save_root}/amodal_H_{args.num_heads}_L_{args.num_layers}_B_{args.batch_size}_{args.dino_model}_lr_{args.lr}_S_{args.seq_len}_eta_min_{args.eta_min}_keep_prob_{args.keep_prob}_train_steps_{train_steps_label}{strides_label}{corres_mode}_lw_{args.local_window}_num_workers_{args.num_workers}{animal_label}"
     
     if os.path.isdir(output_folder):
         output_folder = f"{output_folder}_RE_RUN"
@@ -455,7 +523,7 @@ def train(args):
 
         wandb_log_dict = {
             "loss": loss,
-            "desc_loss": desc_loss,
+            "desc_loss": loss,
             "lr": optim.param_groups[0]["lr"]
         }
                 
@@ -496,8 +564,8 @@ if __name__ == "__main__":
     parser.add_argument("--image_size", default=(518,518))
     parser.add_argument("--clip_grad", action="store_true")
     parser.add_argument("--clip_grad_norm", action="store_true")
-    parser.add_argument("--dino_dim", default=768, type=int)
-    parser.add_argument("--dino_model", default="dinov2_vitb14")
+    parser.add_argument("--dino_dim", default=1024, type=int)
+    parser.add_argument("--dino_model", default="dinov2_vitl14")
     parser.add_argument("--num_heads", default=8, type=int)
     parser.add_argument("--num_layers", default=4, type=int)
     parser.add_argument("--conf_alpha", default=1.0, type=float)
@@ -521,11 +589,26 @@ if __name__ == "__main__":
     parser.add_argument("--num_memory_tokens", default=64, type=int)
 
     parser.add_argument("--vp_corres_mode", default="face")
-    parser.add_argument("--frame_strides", type=int, nargs="+") # Every 5 frames currently, so [1,2,3]=[5,10,15]
+    parser.add_argument("--frame_strides", type=int, nargs="+", default=[1, 2, 3, 4, 5]) # Every 5 frames currently, so [1,2,3]=[5,10,15]
     parser.add_argument("--keep_prob", default=0.1, type=float)
     parser.add_argument("--local_window", default=16, type=int)
 
     parser.add_argument("--num_workers", default=8, type=int)
+
+    # Which CEFFYL model the descriptor head is for (--ckpt_path must be that stage-1 model): horse (VarenPoser,
+    # --data_root), dog / cat (synthetic sequences + correspondences) or joint (all three)
+    parser.add_argument("--animal", default="horse", choices=["horse", "dog", "cat", "joint"])
+    parser.add_argument("--showground_root", default="/your/path/to/showground_DENSE", type=str)  # in-training test (dog / cat / joint)
+    parser.add_argument("--dog_data_root", default="/your/path/to/dog_training/sequences_interp", type=str)
+    parser.add_argument("--cat_data_root", default="/your/path/to/cat_training/sequences_interp", type=str)
+    parser.add_argument("--dog_corres_root", default="/your/path/to/synth_corres/dog", type=str)
+    parser.add_argument("--cat_corres_root", default="/your/path/to/synth_corres/cat", type=str)
+    parser.add_argument("--pointmap_type", default="standardised", choices=["standardised", "original"])  # dog / cat / joint
+    parser.add_argument("--skip_penetrating", action="store_true")  # dog / cat / joint: drop self-penetrating frames
+    # joint only: samples per species (10k each, as the CEFFYL-joint descriptor head)
+    parser.add_argument("--horse_limit_seqs", default=10000, type=int)
+    parser.add_argument("--dog_limit_seqs", default=10000, type=int)
+    parser.add_argument("--cat_limit_seqs", default=10000, type=int)
 
     args = parser.parse_args()
 
