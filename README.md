@@ -19,9 +19,45 @@ pip install numpy==2.2.6 pillow==12.1.0 opencv-python-headless==5.0.0.93 \
             imageio==2.37.2 wandb==0.23.1
 ```
 
-## Data & Checkpoints
+## Checkpoints
 
-TODO - add details on where to download training data, benchmarks and checkpoints.
+TODO - add details on where to downloads the horse, dog, cat and joint model checkpoints.
+
+## Training Datasets
+
+### VarenPoser
+
+The default CEFFYL model is trained on [VarenPoser](https://arxiv.org/abs/2603.10125) with amodal canonical pointmaps that we render from the VAREN fits. Due to the VarenPoser / VAREN / PFERD data licences we do not redistribute the pointmap data that we generate. Instead, it can be easily generated using `scripts/gen_varen_pointmaps_JOB_SPLIT_w_stride.py`. Instructions on generation are as follows:
+
+1. **Download VarenPoser with intrinsics:** Go to the dataset's [drive folder](https://drive.google.com/drive/folders/1P6ZKnnl2FXhkeCkMQUyRE3MdF2DuBxFA?usp=drive_link), download the `videov4_tar_with_intrinsics.tar` and decompress in your `<data_root>`. This should create a folder called `videov4_tar`.
+2. **Extract Shards:** Inside the new `videov4_tar` folder will be 1,171 shard tar folders. Extract each of these using:
+```bash
+cd <data_root>/videov4_tar
+for f in shard_*.tar.gz; do
+  n=$(basename $f .tar.gz); n=${n#shard_}; d=sample_$(printf %06d $((10#$n)))
+  mkdir -p $d && tar xzf $f -C $d
+done
+```
+3. **Download VAREN Model Files:** Go to [varen.is.tue.mpg.de](https://varen.is.tue.mpg.de/) and download `VAREN.pkl` and `varen.pth` in `<data_root>/varen_models/`.
+4. **Install Extra Dependencies:** On top of the CEFFYL environment, download the following for the pointmap generation script:
+```bash
+pip install varen==1.1.3 trimesh==5.2.0 rtree==1.4.1
+```
+5. **Generate Pointmaps:** To follow the CEFFYL paper, generate every 5th frame with 4 amodal layers, 518 resolution and 10% of the mask pixels per frame. This reduces generation time. The work is split into 20 jobs of 58 sequences each (`--job_id 0 ... 19`) and the last 11 sequences are not used in training. This is so they can be run in parallel on HPC clusters to avoid a long generation time. The run command looks like:
+```bash
+python scripts/gen_varen_pointmaps_JOB_SPLIT_w_stride.py \
+       --job_id [0...19] \
+       --dataset_root <data_root>/videov4_tar \
+       --varen_path <data_root>/varen_models \
+       --save_root <data_root>
+```
+This will write `<data_root>/pointmaps_518_keep_prob_0.1/sample_XXXXXXXX/NNNNNN.npz` for sequences 0-1159 (1,160 sequences x 120 frames, ~123 GB). Each `.npz` holds `canon`, `posed`, `occup`, `face_idx` and `bary_map` ([518, 518, 4, ...]).
+
+5. Train with `--data_root <data_root>` (see Training).
+
+### Other Animals
+
+TODO - Include information on synthetic dog and cat datasets.
 
 ## Training
 
