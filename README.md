@@ -105,9 +105,11 @@ python point_track_eval_CEFFYL.py --ckpt_path /path/to/checkpoint.pth \
 ```
 
 ## Citing CEFFYL
+```bibtex
 @article{
   title={{CEFFYL}: Modelling Deformable Object Shape for Improved Point Tracking},
   author={Guerrier, Rhodri and Dar Khalil, Ahmad and Harley, Adam W. and Damen, Dima},
   journal={arXiv preprint},
   year={2026}
 }
+```
