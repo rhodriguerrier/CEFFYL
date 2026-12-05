@@ -12,7 +12,6 @@ from torchvision import transforms
 from tqdm import tqdm
 
 from dataloaders.horsedataset import Horse10
-from dataloaders.pferd_dataset import PFERDDataset
 from dataloaders.sg_benchmark import SGBenchmark
 from models import SpatioTemporalNetwork
 
@@ -79,7 +78,7 @@ def get_sample(sample, args):
     elif args.dname.startswith("sg_"):
         H, W = int(sample["height"][0]), int(sample["width"][0])
         frame_keys = [int(t) for t in sample["frame_ids"][0]]
-    else:  # pferd
+    else:
         _, _, H, W = sample["rgbs"][0].shape
         frame_keys = list(range(S))
 
@@ -116,15 +115,7 @@ def test_model_tracking(dataloader, model, dino_model, args, use_desc=False, TOP
         )
         S, N, _ = trajs_g.shape
 
-        query_coords = trajs_g_crop[0].int()
-        if args.dname == "pferd":
-            # Coords are in 518x518
-            # skip videos with a query outside the crop (mainly for PFERD benchmark)
-            oob = (query_coords[:, 0] < 0) | (query_coords[:, 0] >= R) | (query_coords[:, 1] < 0) | (query_coords[:, 1] >= R)
-            if oob.any():
-                print(f"Skipping {seq_name} with OOB query points...")
-                continue
-
+        query_coords = trajs_g_crop[0].int() 
         query_coords = query_coords.clamp(0, R - 1).long().cuda()
 
         trajs_g[:, :, 0] *= (256 / W)
@@ -276,13 +267,6 @@ def eval_model(ckpt_path, args, topk=25):
         test_dataset = SGBenchmark(
             data_root=args.showground_root,
             species=args.dname.split("_")[-1]
-        ) 
-    elif args.dname == "pferd":
-        test_dataset = PFERDDataset(
-            data_root=args.pferd_root,
-            seq_limit=None,
-            frame_limit=None,
-            use_hard_set=True
         )
     else:
         raise Exception(f"Invalid {args.dname=}")
@@ -313,7 +297,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--dname",
         default="sg_horse",
-        choices=["horse10", "sg_horse", "sg_dog", "sg_cat", "pferd"]
+        choices=["horse10", "sg_horse", "sg_dog", "sg_cat"]
     )
     parser.add_argument("--image_size", default=(518, 518))
     parser.add_argument("--dino_dim", default=1024, type=int)
@@ -343,10 +327,6 @@ if __name__ == "__main__":
     parser.add_argument(
         "--showground_root",
         default="/your/path/to/showground_DENSE"
-    )
-    parser.add_argument(
-        "--pferd_root",
-        default="/your/path/to/pferd_eval_data/seqs_buffer_10"
     )
     args = parser.parse_args()
 

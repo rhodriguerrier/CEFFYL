@@ -132,12 +132,14 @@ python train_CEFFYL_desc_head.py --animal joint --ckpt_path /path/to/CEFFYL_join
 
 ## Evaluation
 
+TODO - release Showground annotations and masks for Horse10.
+
 ```
 python point_track_eval_CEFFYL.py --ckpt_path /path/to/checkpoint.pth \
-    --dname <horse10 | sg_horse | sg_dog | sg_cat | pferd> \
+    --dname <horse10 | sg_horse | sg_dog | sg_cat \
     --add_desc_head --desc_dim 64 --topk 25 --filter_w_occup \
     --horse_dloc /path/to/horse10 --horse_mloc /path/to/horse10_imgs_masks_NEW_centre_10_crop \
-    --showground_root /path/to/showground_DENSE --pferd_root /path/to/pferd_eval_data/seqs_buffer_10
+    --showground_root /path/to/showground_DENSE
 ```
 
 ## Citing CEFFYL
