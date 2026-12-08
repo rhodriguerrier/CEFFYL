@@ -1,6 +1,6 @@
 # CEFFYL: Modelling Deformable Shape for Improved Point Tracking
 
-## [Project Page](https://rhodriguerrier.github.io/CEFFYL) | [Paper](https://rhodriguerrier.github.io/CEFFYL) | [BibTeX](#citing-ceffyl)
+## [Project Page](https://rhodriguerrier.github.io/CEFFYL) | [Paper](http://arxiv.org/abs/2612.11240) | [BibTeX](#citing-ceffyl)
 
 This is the official implementation of CEFFYL which maps pixels from a query and target image to a shared amodal, canonical shape to faciliated long-term point tracking.
 ![Figure](./assets/ceffyl_main_figure.jpg)
@@ -19,9 +19,9 @@ pip install numpy==2.2.6 pillow==12.1.0 opencv-python-headless==5.0.0.93 \
             imageio==2.37.2 wandb==0.23.1
 ```
 
-## Checkpoints
+## Checkpoints & Showground Benchmark
 
-Checkpoints for CEFFYL (default trained with VarenPoser horses), CEFFYL-dog, CEFFYL-cat and CEFFYL-joint can be found on [Hugging Face](https://huggingface.co/rhodriguerrier/CEFFYL).
+Checkpoints for CEFFYL (default trained with VarenPoser horses), CEFFYL-dog, CEFFYL-cat and CEFFYL-joint, as well as the showground benchmark (SG Horse, Dog and Cat), can be found on [Hugging Face](https://huggingface.co/rhodriguerrier/CEFFYL).
 
 ## Training Datasets
 
@@ -131,9 +131,6 @@ python train_CEFFYL_desc_head.py --animal joint --ckpt_path /path/to/CEFFYL_join
 ```
 
 ## Evaluation
-
-TODO - release Showground annotations and masks for Horse10.
-
 ```
 python point_track_eval_CEFFYL.py --ckpt_path /path/to/checkpoint.pth \
     --dname <horse10 | sg_horse | sg_dog | sg_cat \
