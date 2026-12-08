@@ -1,11 +1,27 @@
-# CEFFYL: Modelling Deformable Shape for Improved Point Tracking
+<h1 align="center">
+  CEFFYL: Modelling Deformable Shape for Improved Point Tracking
+</h1>
 
-## [Project Page](https://rhodriguerrier.github.io/CEFFYL) | [Paper](http://arxiv.org/abs/2612.11240) | [BibTeX](#citing-ceffyl)
+<p align="center">
+  <a href="https://rhodriguerrier.github.io/CEFFYL/"><img src="https://img.shields.io/badge/Project_Page-green?logo=github&logoColor=white" alt="Project Page"></a>
+  <a href="https://arxiv.org/abs/2612.11240"><img src="https://img.shields.io/badge/arXiv-2612.11240-b31b1b?logo=arxiv&logoColor=white" alt="arXiv"></a>
+  <a href="https://huggingface.co/rhodriguerrier/CEFFYL"><img src="https://img.shields.io/badge/🤗_Demo-Hugging_Face-yellow" alt="Models"></a>
+</p>
+
+<p align="center">
+  <a href="https://rhodriguerrier.github.io/">Rhodri Guerrier</a><sup>1</sup>&nbsp;&nbsp;
+  <a href="https://ahmaddarkhalil.github.io/">Ahmad Darkhalil</a><sup>1</sup>&nbsp;&nbsp;
+  <a href="https://adamharley.com">Adam W. Harley</a><sup>2</sup>&nbsp;&nbsp;
+  <a href="https://dimadamen.github.io/">Dima Damen</a><sup>1</sup>
+</p>
+
+<p align="center">
+  <b><sup>1</sup>University of Bristol</b>&nbsp;&nbsp;&nbsp;<b><sup>2</sup>Meta Reality Labs Research</b>
+</p>
+
 
 This is the official implementation of CEFFYL which maps pixels from a query and target image to a shared amodal, canonical shape to faciliated long-term point tracking.
-![Figure](./assets/ceffyl_main_figure.jpg)
-
-Work in progress, more details coming soon.
+![Figure](./assets/arch_figure.jpg)
 
 ## Environment
 
